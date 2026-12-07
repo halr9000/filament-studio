@@ -8,7 +8,11 @@ Built for Bambu Studio and Bambu Lab printers. For other printers, use the model
 
 [Install with Pinokio](#install-with-pinokio) · [Printer compatibility](#compatibility)
 
-![Welcome screen with Delicate Arch and Mona Lisa, each shown beside its print proof](docs/welcome.jpg)
+## From image to print
+
+| Original artwork, cropped in Filament Studio | Finished print |
+| :---: | :---: |
+| <img src="docs/example-source.jpg" alt="Cropped illustration of sci-fi troopers at sunset" width="420"> | <img src="docs/example-print.jpg" alt="Photo of the same scene printed in red, navy, black, and white filament" width="420"> |
 
 ## Compatibility
 
@@ -22,6 +26,8 @@ You can try the examples, edit artwork, and preview a print without a printer co
 2. Visit [Filament Studio on Pinokio](https://pinokio.co/apps/github-com-halr9000-filament-studio) and click **Install**. Let your browser open the link in Pinokio if prompted.
 3. In Pinokio, open **Filament Studio** from **My Apps**. If you see **Install**, click it and wait for setup to finish.
 4. Click **Start**, then **Open Studio**. Pick Delicate Arch or Mona Lisa, or upload or paste a PNG or JPEG. You can try the editor without a printer connected.
+
+![Welcome screen with Delicate Arch and Mona Lisa, each shown beside its print proof](docs/welcome.jpg)
 
 If your Pinokio version offers **Download from URL**, you can also paste `https://github.com/halr9000/filament-studio.git` there, then follow steps 3–4.
 
@@ -135,6 +141,7 @@ The CPU optimizer uses pinned Kromacut frontlit prediction and color-difference 
 ## Credits
 
 - **Filament Studio:** [Hal Rottenberg](https://github.com/halr9000).
+- **Printed example:** artwork and print photo supplied by Hal Rottenberg.
 - **Color prediction and calibration:** [Kromacut](https://github.com/vycdev/Kromacut). Filament Studio uses its AGPL-3.0 calibration, color conversion, and color-difference code.
 - **Delicate Arch:** [Neal Herbert / National Park Service](https://npgallery.nps.gov/AssetDetail/26804909-155d-451f-671d-047b2f70d54b), public domain.
 - **Mona Lisa:** Leonardo da Vinci; [Musée du Louvre reproduction via Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Mona_Lisa.jpg), PD-Art.
