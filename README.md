@@ -1,6 +1,12 @@
 # Filament Studio
 
-Stack thin layers of colored filament to turn an image into a flat relief. The thickness of each color changes how much of the layers below show through.
+**Turn pictures into 3D-printed art.**
+
+Start with a favorite photo or illustration. Try different filament colors and framing, and see how they look before you print.
+
+Built for Bambu Studio and Bambu Lab printers. For other printers, use the model and color-change guide in a compatible slicer.
+
+[Install with Pinokio](#install-with-pinokio) · [Printer compatibility](#compatibility)
 
 ![Welcome screen with Delicate Arch and Mona Lisa, each shown beside its print proof](docs/welcome.jpg)
 
