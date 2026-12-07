@@ -10,9 +10,23 @@ Runs locally in your browser. The Bambu Studio handoff targets P1S, X1 Carbon, A
 
 You can try the examples, edit artwork, and preview a print without a printer connected. Use an AMS or AMS Lite for automatic color swaps. Without one, use the manual layer schedule in a compatible slicer.
 
-## Get started
+## Install with Pinokio
 
-In Pinokio, open **Filament Studio**, select **Install**, then **Start**. **Open Studio** becomes the default entry when the loopback server is ready. On first launch, choose Delicate Arch or Mona Lisa, upload an image, or paste one. **Continue to editor** leaves your current design unchanged. The standalone app also runs with Node.js 22.13 or newer. From the `app` directory, run `npm ci --include=dev`, `npm run build`, then `npm start` and open the URL printed in the terminal.
+1. [Download Pinokio](https://desktop.pinokio.co/download.html) for your computer, install it, and open it. Complete Pinokio's first-run setup if prompted.
+2. Visit [Filament Studio on Pinokio](https://pinokio.co/apps/github-com-halr9000-filament-studio) and click **Install**. Let your browser open the link in Pinokio if prompted.
+3. In Pinokio, open **Filament Studio** from **My Apps**. If you see **Install**, click it and wait for setup to finish.
+4. Click **Start**, then **Open Studio**. Pick Delicate Arch or Mona Lisa, or upload or paste a PNG or JPEG. You can try the editor without a printer connected.
+
+If your Pinokio version offers **Download from URL**, you can also paste `https://github.com/halr9000/filament-studio.git` there, then follow steps 3–4.
+
+<details>
+<summary>Run without Pinokio</summary>
+
+Clone this repository and use Node.js 22.13 or newer. From the `app` directory, run `npm ci --include=dev`, `npm run build`, then `npm start`. Open the URL printed in the terminal.
+
+</details>
+
+## Make your first print
 
 1. Open an example or upload or paste a PNG or JPEG.
 2. Click a **Palette** swatch to pick a reference PLA color, enter a custom color, or leave it out. These are design colors, not an inventory or AMS slot assignments. Bambu Studio handles the physical spools. Mat background, patterned accent, and frame use the same palette and follow changes to their selected colors.
