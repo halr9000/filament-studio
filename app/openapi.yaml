@@ -1,0 +1,519 @@
+openapi: 3.1.2
+info:
+  title: Filament Studio local API
+  version: 0.1.0
+  description: Single local project with immutable revisions and asynchronous CPU proof, recovery, and local Bambu handoff jobs.
+paths:
+  /v1/assets/{id}:
+    get:
+      operationId: getOriginalPhoto
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, pattern: '^[a-f0-9]{64}$'}}
+      responses:
+        '200':
+          description: Original image normalized to PNG with EXIF orientation applied.
+          content:
+            image/png: {}
+        '404': {description: Asset not found.}
+  /v1/project:
+    get:
+      operationId: getProject
+      responses:
+        '200':
+          $ref: '#/components/responses/CurrentProject'
+    put:
+      operationId: updateProject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base, project, action]
+              properties:
+                base: {type: integer, minimum: 1}
+                project: {$ref: '#/components/schemas/Project'}
+                action:
+                  enum: [Edited canvas, Edited artwork, Edited decal, Changed print mode, Edited AMS slots, Imported artwork, Applied pattern]
+      responses:
+        '200':
+          $ref: '#/components/responses/CurrentProject'
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/project/reset:
+    post:
+      operationId: resetProject
+      description: Restore the sample project and default settings as an undoable revision. If the project already matches the defaults, return its current revision.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base]
+              properties:
+                base: {type: integer, minimum: 1}
+                sample: {type: string, enum: [arch, portrait], default: arch}
+      responses:
+        '200':
+          $ref: '#/components/responses/CurrentProject'
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/project/undo:
+    post:
+      operationId: undoRevision
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base]
+              properties:
+                base: {type: integer, minimum: 1}
+      responses:
+        '200':
+          $ref: '#/components/responses/CurrentProject'
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/project/events:
+    get:
+      operationId: getRevisionEvents
+      parameters:
+        - {name: after, in: query, schema: {type: integer, minimum: 0}}
+      responses:
+        '200':
+          description: Up to 100 immutable revisions following the supplied cursor.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  events: {type: array, items: {$ref: '#/components/schemas/Revision'}}
+                  cursor: {type: integer, minimum: 0}
+  /v1/providers:
+    get:
+      operationId: detectProviders
+      responses:
+        '200':
+          description: Optional loopback ComfyUI status.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  comfyUi: {enum: [detected, unavailable]}
+                  port: {type: integer}
+  /v1/assets:
+    post:
+      operationId: importAsset
+      requestBody:
+        required: true
+        content:
+          image/png: {}
+          image/jpeg: {}
+      responses:
+        '201':
+          description: Asset hash and normalized image dimensions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, width, height]
+                properties:
+                  id: {type: string, pattern: '^[a-f0-9]{64}$'}
+                  width: {type: integer}
+                  height: {type: integer}
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/spools:
+    get:
+      operationId: listSavedSpools
+      responses:
+        '200':
+          description: Saved and recent spools, newest first.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Spool'}}
+    post:
+      operationId: saveSpool
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Spool'}
+      responses:
+        '200':
+          description: Saved spool.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Spool'}
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/design-drafts:
+    get:
+      operationId: listDesignDrafts
+      parameters:
+        - name: readyFor
+          in: query
+          description: When provided, return only complete options for this revision, and only if it is still current.
+          schema: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Open design drafts and their proof jobs, newest first.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/DesignDraft'}}
+    post:
+      operationId: proposeDesign
+      description: Render an alternative without changing the current design.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [base, project]
+              properties:
+                base: {type: integer, minimum: 1}
+                project: {$ref: '#/components/schemas/Project'}
+                note: {type: string, maxLength: 360}
+      responses:
+        '201':
+          description: Draft and queued proof job.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DesignDraft'}
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/design-drafts/{id}/apply:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: applyDesignDraft
+      description: Apply a rendered draft as one undoable revision if its base still matches.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base]
+              properties:
+                base: {type: integer, minimum: 1}
+      responses:
+        '200':
+          $ref: '#/components/responses/CurrentProject'
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/design-drafts/{id}/dismiss:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: dismissDesignDraft
+      description: Remove a draft from review without changing the project.
+      responses:
+        '200':
+          description: Draft dismissed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, dismissed]
+                properties:
+                  id: {type: string, format: uuid}
+                  dismissed: {const: true}
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/bambu:
+    get:
+      operationId: detectBambuStudio
+      responses:
+        '200':
+          description: Local Studio capabilities and handoff preferences.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  available: {type: boolean}
+                  targets: {type: array, items: {type: string}}
+                  plates:
+                    type: object
+                    description: Installed printer bed bounds and excluded boxes, each as [minX, minY, maxX, maxY] in mm.
+                    additionalProperties:
+                      type: object
+                      properties:
+                        bed: {type: array, minItems: 4, maxItems: 4, items: {type: number}}
+                        excluded:
+                          type: array
+                          items: {type: array, minItems: 4, maxItems: 4, items: {type: number}}
+                  selected: {type: string}
+                  preferred: {type: string}
+                  skipGuide: {type: boolean}
+                  plate: {type: string}
+                  nozzle: {type: number}
+                  material: {type: string}
+  /v1/bambu/preferences:
+    put:
+      operationId: saveBambuPreferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target, skipGuide]
+              properties:
+                target: {type: string}
+                skipGuide: {type: boolean}
+      responses:
+        '200': {description: Saved preferences.}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/bambu/open:
+    post:
+      operationId: openInBambuStudio
+      description: Open an already preflighted editable project for the current revision. Cannot send a print job.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jobId]
+              properties:
+                jobId: {type: string, format: uuid}
+      responses:
+        '202': {description: Started the local app handoff.}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/jobs:
+    post:
+      operationId: enqueueJob
+      parameters:
+        - {name: Idempotency-Key, in: header, schema: {type: string, maxLength: 128}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, kind]
+              properties:
+                revision: {type: integer, minimum: 1}
+                kind: {enum: [preview, export, shuffle, bambu]}
+                target: {type: string, description: Required for a bambu job. Use targets from GET /v1/bambu.}
+      responses:
+        '202':
+          description: Accepted. Poll the job location for completion.
+          headers:
+            Location: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/jobs/{id}:
+    parameters:
+      - $ref: '#/components/parameters/jobId'
+    get:
+      operationId: getJob
+      responses:
+        '200':
+          $ref: '#/components/responses/Job'
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/jobs/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/jobId'
+    post:
+      operationId: cancelJob
+      responses:
+        '200':
+          $ref: '#/components/responses/Job'
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/artifacts/{name}:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getArtifact
+      responses:
+        '200':
+          description: Image proof, editable Bambu 3MF, or printable recovery ZIP.
+          content:
+            image/png: {}
+            application/zip: {}
+            application/octet-stream: {}
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  parameters:
+    jobId: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+  responses:
+    CurrentProject:
+      description: Current revision and undo availability.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Revision'
+              - type: object
+                required: [canUndo, isSample]
+                properties:
+                  canUndo: {type: boolean}
+                  isSample: {type: boolean}
+    Job:
+      description: Current job state and terminal result.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Job'}
+    Error:
+      description: Structured failure.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, error]
+            properties:
+              code: {type: string}
+              error: {type: string}
+  schemas:
+    DesignDraft:
+      type: object
+      required: [id, base, created, note, project, job]
+      properties:
+        id: {type: string, format: uuid}
+        base: {type: integer, minimum: 1}
+        created: {type: string, format: date-time}
+        note: {type: string}
+        project: {$ref: '#/components/schemas/Project'}
+        job: {$ref: '#/components/schemas/Job'}
+    Project:
+      type: object
+      additionalProperties: false
+      required: [asset, title, width, height, shape, radius, mat, matColor, frame, frameColor, pattern, rotation, fit, offsetX, offsetY, exposure, contrast, saturation, decal, alpha, mode, spools]
+      properties:
+        asset: {type: string, pattern: '^[a-f0-9]{64}$'}
+        title: {type: string, minLength: 1, maxLength: 96}
+        width: {type: number, minimum: 20, maximum: 400}
+        height: {type: number, minimum: 20, maximum: 400}
+        shape: {enum: [Rectangle, Rounded, Ellipse, Arch]}
+        radius: {type: number, minimum: 0, maximum: 80}
+        mat: {type: number, minimum: 0, maximum: 24}
+        matColor: {$ref: '#/components/schemas/Color'}
+        matColorSlot: {type: integer, minimum: 1, maximum: 4, description: Background index into the design palette.}
+        matAccentSlot: {type: integer, minimum: 1, maximum: 4, description: Accent index for a patterned mat.}
+        frame: {type: number, minimum: 0, maximum: 16}
+        frameColor: {$ref: '#/components/schemas/Color'}
+        frameColorSlot: {type: integer, minimum: 1, maximum: 4, description: Index into the design palette.}
+        pattern: {enum: [Solid, Rings, Weave, Strata]}
+        rotation: {enum: [0, 90, 180, 270]}
+        fit: {enum: [Fill, Fit]}
+        offsetX: {type: number, minimum: -3, maximum: 3}
+        offsetY: {type: number, minimum: -3, maximum: 3}
+        zoom: {type: number, minimum: 1, maximum: 4, default: 1}
+        exposure: {type: number, minimum: -50, maximum: 50}
+        contrast: {type: number, minimum: -50, maximum: 50}
+        saturation: {type: number, minimum: -100, maximum: 100}
+        decal: {type: boolean}
+        alpha: {type: integer, minimum: 1, maximum: 254}
+        mode: {enum: [Fast Print, Balanced, Best Quality]}
+        allColors: {type: boolean, default: false, description: Include each enabled spool in the print schedule.}
+        appearance: {enum: [Styled, Photo only], default: Styled, description: Photo only bypasses border and tone styling without erasing it.}
+        spools:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items: {$ref: '#/components/schemas/Spool'}
+    Spool:
+      type: object
+      required: [name, color, optics, density]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 32}
+        color: {$ref: '#/components/schemas/Color'}
+        optics: {type: number, minimum: 0.05, maximum: 4}
+        density: {type: number, minimum: 0.5, maximum: 2.5}
+        source: {enum: [vendor, approximate]}
+        enabled: {type: boolean, default: true, description: Set false to exclude an unused slot.}
+    Color: {type: string, pattern: '^#[a-fA-F0-9]{6}$'}
+    Revision:
+      type: object
+      required: [id, parent, created, project, action]
+      properties:
+        id: {type: integer}
+        parent: {type: [integer, 'null']}
+        created: {type: string, format: date-time}
+        project: {$ref: '#/components/schemas/Project'}
+        action: {type: string}
+    Job:
+      type: object
+      required: [id, revision, kind, state, progress]
+      properties:
+        id: {type: string, format: uuid}
+        revision: {type: integer}
+        kind: {enum: [preview, export, shuffle, bambu]}
+        target: {type: string}
+        state: {enum: [queued, running, succeeded, failed, cancelled]}
+        progress: {type: number, minimum: 0, maximum: 1}
+        error: {type: string}
+        result:
+          type: object
+          properties:
+            download: {type: string}
+            bambu:
+              type: object
+              properties:
+                filename: {type: string}
+                width: {type: number, description: Exported width in mm.}
+                height: {type: number, description: Exported height in mm.}
+                fitted: {type: boolean, description: Legacy field. Always false for newly generated handoffs; the export uses the proofed dimensions.}
+                download: {type: string}
+                target: {type: string}
+                plate: {type: string}
+                nozzle: {type: number}
+                seconds: {type: [number, 'null']}
+                swaps: {type: integer}
+                filaments:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      number: {type: integer}
+                      paletteSlot: {type: integer}
+                      name: {type: string}
+                      color: {$ref: '#/components/schemas/Color'}
+                      grams: {type: [number, 'null']}
+            proof: {$ref: '#/components/schemas/Proof'}
+            candidates:
+              type: array
+              items:
+                type: object
+                required: [project, proof]
+                properties:
+                  project: {$ref: '#/components/schemas/Project'}
+                  proof: {$ref: '#/components/schemas/Proof'}
+    Proof:
+      type: object
+      required: [width, height, peak, layers, swaps, minutes, grams, length, deltaE, warnings, preview, original]
+      properties:
+        width: {type: number}
+        height: {type: number}
+        peak: {type: number}
+        layers:
+          type: array
+          items:
+            type: object
+            required: [index, slot, top]
+            properties:
+              index: {type: integer, minimum: 0}
+              slot: {type: integer, minimum: 1, maximum: 4}
+              top: {type: number}
+        swaps: {type: integer}
+        minutes: {type: array, items: {type: number}, minItems: 2, maxItems: 2}
+        grams: {type: array, items: {type: number}, minItems: 4, maxItems: 4}
+        length: {type: array, items: {type: number}, minItems: 4, maxItems: 4}
+        deltaE: {type: number}
+        warnings: {type: array, items: {type: string}}
+        preview: {type: string}
+        original: {type: string}

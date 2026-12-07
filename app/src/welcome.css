@@ -1,0 +1,27 @@
+@import '@fontsource-variable/fraunces';
+
+.welcome-toolbar { justify-content:space-between; padding-inline:clamp(14px,4vw,58px); }
+.welcome { overflow:auto; min-height:0; background:var(--panel); }
+.welcome-content { width:min(100%,1120px); margin-inline:auto; padding:clamp(22px,5dvh,54px) clamp(14px,4vw,48px) 36px; }
+.welcome-lead { margin-bottom:clamp(18px,4dvh,34px); }
+.welcome-lead h1 { font:580 clamp(2.2rem,5vw,4rem)/1.04 'Fraunces Variable',Georgia,serif; letter-spacing:-.035em; }
+.welcome-lead p { max-width:57ch; color:var(--muted); margin-top:10px; font-size:clamp(.89rem,2vw,1.02rem); }
+.welcome-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:15px; }
+.welcome-actions .button { padding-inline:13px; }
+.welcome-lead .welcome-error { color:var(--error); }
+.welcome-samples { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(12px,2vw,22px); }
+.welcome-example { display:block; width:100%; min-width:0; overflow:hidden; padding:0; text-align:left; background:var(--paper); border:1px solid var(--line-strong); border-radius:10px; }
+.welcome-example:hover:enabled { border-color:var(--accent); }
+.welcome-example:hover:enabled .welcome-try { text-decoration:underline; text-underline-offset:.2em; }
+.welcome-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1px; background:var(--line); }
+.welcome-pair > span { display:grid; grid-template-rows:1fr auto; place-items:center; min-width:0; background:#deddd3; }
+.welcome-pair img { display:block; width:100%; height:clamp(132px,25dvh,247px); padding:10px; object-fit:contain; }
+.welcome-pair > span > span { width:100%; padding:4px 7px 7px; color:#42473b; font-size:.73rem; font-weight:700; text-align:center; }
+.welcome-caption { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:11px 13px; }
+.welcome-caption strong { font-weight:780; }
+.welcome-caption small { display:block; color:var(--muted); font-size:.76rem; }
+.welcome-try { display:flex; align-items:center; gap:5px; color:var(--accent); font-size:.78rem; font-weight:750; white-space:nowrap; }
+@media (max-width:590px) { .welcome-samples { grid-template-columns:minmax(0,1fr); } .welcome-pair img { height:clamp(130px,23dvh,190px); } }
+
+.welcome-compat { margin-top:14px; max-width:95ch; color:var(--muted); font-size:.8rem; }
+.welcome-compat strong { color:var(--ink); }
