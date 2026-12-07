@@ -24,7 +24,7 @@ export function DesignOptions({options,currentProof,onKeep,onUse}: {
   if(!option) return null
   return <section className="design-review design-options" aria-labelledby="design-options-title">
     <header className="review-toolbar">
-      <h2 id="design-options-title" tabIndex={-1} ref={heading}>Compare print options</h2>
+      <h2 id="design-options-title" tabIndex={-1} ref={heading}>Print options</h2>
       {options.length>1 && <label className="field options-select">Option
         <select value={option.id} disabled={busy} onChange={e=>{setSelected(e.target.value);setError('')}}>
           {options.map(d=><option key={d.id} value={d.id}>{d.project.title}</option>)}

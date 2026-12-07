@@ -76,3 +76,41 @@ export function fitPrintSize(size: Size, plate: PlateGeometry, multi: boolean, m
   const fitted=axis==='width'?{width:max,height:roundMm(max/ratio)}:{width:roundMm(max*ratio),height:max}
   return Math.min(fitted.width,fitted.height)>=min && findPlateLayout(plate,fitted.width,fitted.height,multi) ? fitted : undefined
 }
+
+export function resizeLongest(size:Size,next:number,min:number,ratio:number,plate?:PlateGeometry,multi=false):Size|undefined {
+  if (!Number.isFinite(next) || !Number.isFinite(ratio) || ratio<=0) return undefined
+  const axis=ratio>=1?'width':'height'
+  const {min:lo,max:hi}=printSizeRange(axis,min,ratio,plate,size,multi)
+  const longer=Math.max(lo,Math.min(hi,roundMm(next)))
+  const fitted=ratio>=1?{width:longer,height:roundMm(longer/ratio)}:{width:roundMm(longer*ratio),height:longer}
+  return Math.min(fitted.width,fitted.height)>=min && (!plate || findPlateLayout(plate,fitted.width,fitted.height,multi)) ? fitted : undefined
+}
+
+export const ratioChoices = [
+  {key:'1:1', label:'1:1 Square', value:1},
+  {key:'5:4', label:'5:4', value:5/4},
+  {key:'4:3', label:'4:3', value:4/3},
+  {key:'3:2', label:'3:2 Photo', value:3/2},
+  {key:'16:9', label:'16:9 Widescreen', value:16/9},
+  {key:'4:5', label:'4:5', value:4/5},
+  {key:'3:4', label:'3:4', value:3/4},
+  {key:'2:3', label:'2:3 Photo', value:2/3},
+  {key:'9:16', label:'9:16 Tall', value:9/16},
+] as const
+
+// In centered Fill mode the retained fraction equals the quotient of the two
+// aspects (smaller divided by larger). Maximize this instead of rounding W/H.
+export function profileForImage(source: Size) {
+  const ratio=source.width/source.height
+  return ratioChoices.reduce((best,choice)=>
+    Math.abs(Math.log(choice.value/ratio))<Math.abs(Math.log(best.value/ratio))?choice:best
+  )
+}
+
+export function matchPhotoSize(source:Size,current:Size,plate?:PlateGeometry,multi=false):Size {
+  const {value}=profileForImage(source)
+  const longest=Math.max(current.width,current.height)
+  return resizeLongest(current,longest,20,value,plate,multi) ??
+    resizeLongest(current,longest,20,value) ??
+    current
+}

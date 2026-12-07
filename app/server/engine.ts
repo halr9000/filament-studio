@@ -2,6 +2,9 @@ import sharp from 'sharp'
 import { cropAperture, cropTransform, clamp } from '../shared/crop'
 import { borderColor } from '../shared/palette'
 import { renderedProject } from '../shared/appearance'
+import { inspectCutout } from './decal-check'
+import { polygonMask } from '../shared/shapes'
+import { printModes } from '../shared/print-modes'
 import { type Project, type Proof } from '../shared/project'
 import { predictFrontlitColor } from './vendor/kromacut/calibration'
 import { rgbToLab, deltaE2000, type Rgb } from './vendor/kromacut/colorDifference'
@@ -9,11 +12,6 @@ import { rgbToLab, deltaE2000, type Rgb } from './vendor/kromacut/colorDifferenc
 export const firstLayer = 0.16
 export const regularLayer = 0.08
 export const layerTop = (index: number) => Number((firstLayer + index * regularLayer).toFixed(2))
-const profiles = {
-  'Fast Print': { pitch: .85, bands: 3, layers: 2, penalty: 2.4 },
-  'Balanced': { pitch: .58, bands: 4, layers: 3, penalty: .85 },
-  'Best Quality': { pitch: .42, bands: 4, layers: 4, penalty: .25 }
-}
 const hexRgb = (hex: string): Rgb => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) as Rgb
 const rgbHex = (rgb: Rgb) => '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('')
 const byte = (n: number) => Math.round(Math.max(0, Math.min(255, n)))
@@ -36,12 +34,12 @@ function inside(p: Project, x: number, y: number, inset: number) {
   return true
 }
 
-function bandRgb(background: Rgb, accent: Rgb, pattern: Project['pattern'], x: number, y: number) {
+function isAccent(pattern: Project['pattern'], x: number, y: number) {
   const wave = {
     Solid: 0, Rings: Math.sin(Math.hypot(x, y) * 1.65),
     Weave: Math.sin(x * 1.4) * Math.sin(y * 1.4), Strata: Math.sin((x * .35 + y) * 1.7)
   }[pattern]
-  return wave>=.5 ? accent : background
+  return wave>=.5
 }
 
 function cleanDiagonalContacts(mask: Uint8Array, columns: number, rows: number) {
@@ -110,10 +108,26 @@ async function photoReader(source: Buffer,p:Project) {
   }
 }
 
+function proofImages(sample: Awaited<ReturnType<typeof photoReader>>, p: Project, print: Buffer, columns: number, rows: number) {
+  const png = (data: Buffer, width: number, height: number) => sharp(data, { raw: { width, height, channels: 4 } }).png().toBuffer()
+  const aperture=cropAperture(p)
+  const scale=640/Math.max(aperture.width,aperture.height)
+  const sourceW=Math.max(1,Math.round(aperture.width*scale))
+  const sourceH=Math.max(1,Math.round(aperture.height*scale))
+  const originalPixels=Buffer.alloc(sourceW*sourceH*4)
+  for(let y=0;y<sourceH;y++) for(let x=0;x<sourceW;x++){
+    const q=sample(((x+.5)/sourceW-.5)*aperture.width,((y+.5)/sourceH-.5)*aperture.height)
+    if(q) originalPixels.set([...q.rgb.map(byte),byte(q.alpha*255)],(y*sourceW+x)*4)
+  }
+  return Promise.all([png(originalPixels,sourceW,sourceH),png(print,columns,rows)])
+}
+
 function compose(sample: Awaited<ReturnType<typeof photoReader>>, p: Project, columns: number, rows: number) {
   const inset = p.mat + p.frame
+  const contains = polygonMask(p.shape,p.width,p.height) ?? ((x:number,y:number,border:number)=>inside(p,x,y,border))
   const rgba = Buffer.alloc(columns * rows * 4)
   const mask = new Uint8Array(columns * rows)
+  const accentPixels = new Uint8Array(mask.length)
   const mat = hexRgb(borderColor(p,'mat').spool.color)
   const accent = p.pattern==='Solid' ? mat : hexRgb(borderColor(p,'accent').spool.color)
   const frame = hexRgb(borderColor(p,'frame').spool.color)
@@ -121,10 +135,10 @@ function compose(sample: Awaited<ReturnType<typeof photoReader>>, p: Project, co
     for (let col = 0; col < columns; col++) {
       const x = ((col + .5) / columns - .5) * p.width
       const y = ((row + .5) / rows - .5) * p.height
-      if (!inside(p, x, y, 0)) continue
+      if (!contains(x,y,0)) continue
       const i = row * columns + col
-      let rgb = bandRgb(mat, accent, p.pattern, x, y)
-      if (inside(p, x, y, inset)) {
+      let rgb = mat
+      if (contains(x,y,inset)) {
         const photo=sample(x,y)
         const alpha=photo?.alpha ?? 0
         if (p.decal && alpha * 255 < p.alpha) continue
@@ -139,8 +153,11 @@ function compose(sample: Awaited<ReturnType<typeof photoReader>>, p: Project, co
         }
       } else if (p.decal) {
         continue
-      } else if (!inside(p, x, y, p.frame)) {
+      } else if (!contains(x,y,p.frame)) {
         rgb = frame
+      } else if (isAccent(p.pattern, x, y)) {
+        rgb = accent
+        accentPixels[i] = 1
       }
       rgba.set([...rgb, 255], i * 4)
       mask[i] = 1
@@ -149,7 +166,7 @@ function compose(sample: Awaited<ReturnType<typeof photoReader>>, p: Project, co
   let removed = 0
   for (let changed = cleanDiagonalContacts(mask, columns, rows); changed; changed = cleanDiagonalContacts(mask, columns, rows)) removed += changed
   for (let i = 0; i < mask.length; i++) if (!mask[i]) rgba[i * 4 + 3] = 0
-  return { rgba, mask, removed }
+  return { rgba, mask, accentPixels, mat, removed }
 }
 
 function orders(available: number[], maxBands: number, prefix: number[] = []): number[][] {
@@ -163,22 +180,40 @@ const distance = (a: ReturnType<typeof rgbToLab>, b: ReturnType<typeof rgbToLab>
 
 export async function optimize(source: Buffer, project: Project) {
   const p=renderedProject(project)
-  const profile = profiles[p.mode]
+  const profile = printModes[p.mode]
   const columns = Math.ceil(p.width / profile.pitch)
   const rows = Math.ceil(p.height / profile.pitch)
   const sample=await photoReader(source,p)
-  const {rgba, mask, removed} = compose(sample, p, columns, rows)
+  const {rgba, mask, accentPixels, mat, removed} = compose(sample, p, columns, rows)
+  const decalIssue = p.decal ? inspectCutout(mask, columns, rows, p.width, p.height) : undefined
+  if (decalIssue?.kind === 'empty') {
+    const [original, preview] = await proofImages(sample, p, rgba, columns, rows)
+    const proof: Omit<Proof, 'original' | 'preview'> = {
+      width:p.width, height:p.height, peak:0, layers:[], swaps:0, minutes:[0,0],
+      grams:[0,0,0,0], length:[0,0,0,0], deltaE:0, warnings:[], decalIssue
+    }
+    return { proof, original, preview, heightField:new Uint8Array(mask.length), columns, rows }
+  }
   const counts = new Map<number, number>()
+  const available = p.spools.flatMap((spool, i) => spool.enabled === false ? [] : [i])
+  let accentCount = 0
   for (let i = 0; i < mask.length; i++) {
     if (!mask[i]) continue
+    if (accentPixels[i]) {accentCount++; continue}
     const j = i * 4
     const key = rgbKey(rgba[j] & 248, rgba[j + 1] & 248, rgba[j + 2] & 248)
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
+  // The print has one global filament order. Give each possible accent equal
+  // weight when fitting that order, so picking one never refits the photo.
+  if (accentCount) for (const slot of available) {
+    const [r,g,b] = hexRgb(p.spools[slot].color)
+    const key = rgbKey(r & 248, g & 248, b & 248)
+    counts.set(key, (counts.get(key) ?? 0) + accentCount / available.length)
+  }
   if (!counts.size) throw new Error('The cutout is empty. Lower the alpha threshold or use a PNG with visible artwork.')
   const points = [...counts].sort((a,b) => b[1] - a[1]).slice(0, 180).map(([key,n]) => ({ lab: rgbToLab(rgbOf(key)), n }))
   const weight = points.reduce((sum, point) => sum + point.n, 0)
-  const available = p.spools.flatMap((spool, i) => spool.enabled === false ? [] : [i])
   const maxBands=p.allColors ? available.length : Math.min(profile.bands,available.length)
   const candidates = orders(available,maxBands).filter(order=>!p.allColors || order.length===available.length).map(order => {
     const slots = order.flatMap((slot, band) => Array(band === 0 ? 2 : profile.layers).fill(slot) as number[])
@@ -197,13 +232,7 @@ export async function optimize(source: Buffer, project: Project) {
   const heightField = new Uint8Array(mask.length)
   const print = Buffer.alloc(rgba.length)
   const assigned = new Map<number, {best: number; error: number}>()
-  let peak = 0
-  let totalError = 0
-  let pixels = 0
-  for (let i = 0; i < mask.length; i++) {
-    if (!mask[i]) continue
-    const j = i * 4
-    const key = rgbKey(rgba[j], rgba[j + 1], rgba[j + 2])
+  function layerFor(key: number) {
     let choice = assigned.get(key)
     if (!choice) {
       const rgb = rgbOf(key)
@@ -215,10 +244,20 @@ export async function optimize(source: Buffer, project: Project) {
       choice = { best, error: deltaE2000(rgb, palette[best].rgb) }
       assigned.set(key, choice)
     }
-    heightField[i] = choice.best + 1
+    return choice
+  }
+  let peak = 0
+  let totalError = 0
+  let pixels = 0
+  const backgroundHeight = layerFor(rgbKey(...mat)).best+1
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i]) continue
+    const j = i * 4
+    heightField[i] = accentPixels[i] ? backgroundHeight : layerFor(rgbKey(rgba[j], rgba[j + 1], rgba[j + 2])).best + 1
   }
   let raisedSwatch=false
-  if (p.allColors && available.length>1) {
+  let forced: {left: number; top: number; size: number; height: number} | undefined
+  if (p.allColors && available.length>1 && !decalIssue?.blocked) {
     const lastColor=slots[slots.length-1]
     const lastStart=slots.indexOf(lastColor)+1
     // Guarantee enough continuous last-color area to actually survive slicing.
@@ -233,7 +272,7 @@ export async function optimize(source: Buffer, project: Project) {
         const i=y*columns+x,j=(y+1)*stride+x+1
         if(!mask[i]) gaps++
         else if(heightField[i]<lastStart){
-          const rgb=[rgba[i*4],rgba[i*4+1],rgba[i*4+2]] as Rgb
+          const rgb=accentPixels[i] ? mat : [rgba[i*4],rgba[i*4+1],rgba[i*4+2]] as Rgb
           penalty+=1+Math.max(0,deltaE2000(rgb,palette[lastStart-1].rgb)-deltaE2000(rgb,palette[heightField[i]-1].rgb))
         }
         penalties[j]=penalties[j-stride]+penalty
@@ -249,6 +288,7 @@ export async function optimize(source: Buffer, project: Project) {
       if(score<best){best=score;ax=x;ay=y}
     }
     if(!Number.isFinite(best)) throw new Error('This cutout has no continuous area wide enough for every color. Try Auto colors or a larger canvas.')
+    forced = {left:ax, top:ay, size, height:lastStart}
     for(let y=ay;y<ay+size;y++) for(let x=ax;x<ax+size;x++){
       const i=y*columns+x
       if(heightField[i]<lastStart){heightField[i]=lastStart;raisedSwatch=true}
@@ -281,6 +321,35 @@ export async function optimize(source: Buffer, project: Project) {
       }
     } while (changed)
   }
+  if (accentCount) {
+    // Heal the neutral mat before setting accents. If the pattern introduces
+    // a corner-only contact, revert a mat cell without touching the art.
+    const neutral = heightField.slice()
+    for (let i = 0; i < mask.length; i++) {
+      if (!mask[i] || !accentPixels[i]) continue
+      const j = i*4, x=i%columns, y=Math.floor(i/columns)
+      const layer = layerFor(rgbKey(rgba[j], rgba[j+1], rgba[j+2])).best+1
+      const reserved = forced && x>=forced.left && x<forced.left+forced.size && y>=forced.top && y<forced.top+forced.size
+      if(layer!==backgroundHeight) heightField[i] = Math.max(layer, reserved ? forced!.height : 0)
+    }
+    const retry: number[] = []
+    const check = (a: number) => {
+      const b=a+1,c=a+columns,d=c+1
+      const lows = Math.min(Math.max(heightField[a],heightField[d]), Math.max(heightField[b],heightField[c]))
+      const highs = Math.max(Math.min(heightField[a],heightField[d]), Math.min(heightField[b],heightField[c]))
+      if (highs<=lows) return
+      const restore=[a,b,c,d].find(i => (heightField[i]>lows)!==(neutral[i]>lows))
+      if(restore===undefined) return // Already present in the neutral relief.
+      heightField[restore]=neutral[restore]
+      adjusted++
+      const x=restore%columns,y=Math.floor(restore/columns)
+      for(let u=Math.max(0,x-1);u<=Math.min(columns-2,x);u++)
+        for(let v=Math.max(0,y-1);v<=Math.min(rows-2,y);v++) retry.push(v*columns+u)
+    }
+    for(let y=0;y<rows-1;y++) for(let x=0;x<columns-1;x++) check(y*columns+x)
+    // Every repair reverts one changed accent, so this always converges.
+    for(let i=0;i<retry.length;i++) check(retry[i])
+  }
   for (let i = 0; i < mask.length; i++) {
     if (!mask[i]) continue
     const j = i * 4
@@ -310,26 +379,16 @@ export async function optimize(source: Buffer, project: Project) {
     Math.ceil(6 + total / 240 + 1.3 * swaps), Math.ceil(10 + total / 115 + 3 * swaps)
   ]
   const warnings = ['Spool optics are estimated. Color may differ on the printer.', 'Time is approximate. Material excludes brim, prime and purge.']
-  const islands = countIslands(mask, columns, rows)
+  const islands = p.decal ? decalIssue?.pieces ?? 1 : countIslands(mask, columns, rows)
   if (islands > 1) warnings.push(`The outline contains ${islands} separate pieces.`)
   if (removed) warnings.push('Diagonal-only contacts were trimmed at relief resolution.')
   if (raisedSwatch) warnings.push('Use every enabled color raised a small part of the relief to retain the final color. Check the proof.')
   if (adjusted) warnings.push('Some relief steps were joined to avoid corner-only contact.')
 
-  const png = (data: Buffer, width: number, height: number) => sharp(data, { raw: { width, height, channels: 4 } }).png().toBuffer()
-  const aperture=cropAperture(p)
-  const scale=640/Math.max(aperture.width,aperture.height)
-  const sourceW=Math.max(1,Math.round(aperture.width*scale))
-  const sourceH=Math.max(1,Math.round(aperture.height*scale))
-  const originalPixels=Buffer.alloc(sourceW*sourceH*4)
-  for(let y=0;y<sourceH;y++) for(let x=0;x<sourceW;x++){
-    const q=sample(((x+.5)/sourceW-.5)*aperture.width,((y+.5)/sourceH-.5)*aperture.height)
-    if(q) originalPixels.set([...q.rgb.map(byte),byte(q.alpha*255)],(y*sourceW+x)*4)
-  }
-  const [original, preview] = await Promise.all([png(originalPixels,sourceW,sourceH),png(print,columns,rows)])
+  const [original, preview] = await proofImages(sample,p,print,columns,rows)
   const proof: Omit<Proof, 'original' | 'preview'> = {
     width: p.width, height: p.height, peak: layerTop(peak - 1), layers: plan, swaps,
-    minutes, grams, length, deltaE: Number((totalError / pixels).toFixed(1)), warnings
+    minutes, grams, length, deltaE: Number((totalError / pixels).toFixed(1)), warnings, decalIssue
   }
   return { proof, original, preview, heightField, columns, rows }
 }

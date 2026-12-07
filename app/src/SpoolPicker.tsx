@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, ChevronLeft, Minus, Plus, Search, X } from 'lucide-react'
+import { Camera, ChevronLeft, ListFilter, Plus, Power, Search, X } from 'lucide-react'
 import type { Spool } from '../shared/project'
 import { catalogSpools, catalogs } from './filament-catalog'
 
 type Props = {
   slot: number
   current: Spool
-  canRemove: boolean
-  onRemove: () => void
+  canToggle: boolean
+  onToggle: () => void
   onChoose: (spool: Spool) => void
   onClose: () => void
 }
 
-export function SpoolPicker({slot, current, canRemove, onRemove, onChoose, onClose}: Props) {
+export function SpoolPicker({slot, current, canToggle, onToggle, onChoose, onClose}: Props) {
   const [query, setQuery] = useState('')
   const [all, setAll] = useState(false)
   const [custom, setCustom] = useState(false)
@@ -74,10 +74,13 @@ export function SpoolPicker({slot, current, canRemove, onRemove, onChoose, onClo
   }}>
     <header className="panel-heading">
       {custom && <button className="icon-button" type="button" aria-label="Back to colors" title="Back" onClick={() => setCustom(false)}><ChevronLeft size={17} /></button>}
-      <h2 ref={heading} tabIndex={-1}>{custom ? 'Custom color' : `Palette color ${slot + 1}`}</h2>
+      <h2 ref={heading} tabIndex={-1}>{custom ? 'Custom color' : `Color ${slot + 1}`}</h2>
+      {!custom && <button className="button ghost spool-toggle" type="button" aria-label="Use this color"
+        aria-pressed={current.enabled!==false} disabled={!canToggle}
+        title={canToggle?undefined:'Keep at least one color'} onClick={onToggle}><Power size={15} aria-hidden="true"/>
+        {current.enabled===false?'Off':'On'}</button>}
       <button className="icon-button" type="button" aria-label="Close color picker" title="Close" onClick={onClose}><X size={17} /></button>
     </header>
-    {!custom && <p className="muted">Choose a color for this design. Match it to a spool in Bambu Studio.</p>}
     {custom ? <form className="custom-spool" onSubmit={e => {
       e.preventDefault()
       if (!photo || hasSample) onChoose({ name:'Custom '+color.toUpperCase(), color, density: 1.24, optics: .32, source: 'approximate' })
@@ -94,7 +97,7 @@ export function SpoolPicker({slot, current, canRemove, onRemove, onChoose, onClo
         }} />
       </div>
       {photo && <div className="photo-sampling">
-        <p>Click the filament or use the arrow keys to sample it.</p>
+        <p>Pick a point on the filament.</p>
         <div className="photo-preview">
           <canvas ref={canvas} tabIndex={0} aria-label="Sample photo with the arrow keys" onPointerDown={e => {
             const rect = e.currentTarget.getBoundingClientRect()
@@ -110,12 +113,11 @@ export function SpoolPicker({slot, current, canRemove, onRemove, onChoose, onClo
         </div>
       </div>}
       {photoError && <p role="alert">{photoError}</p>}
-      <p className="muted">Approximate color</p>
-      <button className="button primary" disabled={Boolean(photo && !hasSample)}>Use color</button>
+      <button className="button primary" title="Uses estimated filament properties" disabled={Boolean(photo && !hasSample)}>Use color</button>
     </form> : <>
       <label className="spool-search"><Search size={16} aria-hidden="true" /><input type="search" aria-label="Find a color" placeholder="Find a color" value={query} onChange={e => setQuery(e.target.value)} /></label>
       <div className="picker-actions">
-        {!terms.length && <button type="button" className="quiet" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${catalogSpools.length} colors`}</button>}
+        {!terms.length && <button type="button" className="quiet" aria-pressed={all} onClick={() => setAll(!all)}><ListFilter size={15} aria-hidden="true"/>{all ? 'Popular colors' : 'All colors'}</button>}
         <button type="button" className="quiet" onClick={() => { setCustom(true); setColor(current.color) }}><Plus size={16} /> Custom color</button>
       </div>
       {catalogs.map(({name}) => {
@@ -126,7 +128,6 @@ export function SpoolPicker({slot, current, canRemove, onRemove, onChoose, onClo
         </div> : null
       })}
       {terms.length > 0 && choices.length === 0 && <p className="picker-empty">No matching colors.</p>}
-      {canRemove && <button type="button" className="quiet" onClick={onRemove}><Minus size={16} aria-hidden="true"/> Leave this color out</button>}
     </>}
   </section>
 }

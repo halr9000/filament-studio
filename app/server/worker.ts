@@ -5,6 +5,7 @@ import { optimize } from './engine'
 import { makeBambu } from './bambu'
 import { renderedProject } from '../shared/appearance'
 import { recoveryPackage } from './export'
+import { ensureDecalExportable } from './decal-check'
 
 const {job, project, folder, source} = workerData as {job: Job; project: Project; folder: string; source: string}
 const output = async (name: string, data: Buffer) => {
@@ -32,6 +33,7 @@ async function run() {
   }
   const result = await optimize(artwork, project)
   parentPort!.postMessage({ progress: .65 })
+  if (job.kind === 'bambu' || job.kind === 'export') ensureDecalExportable(result.proof.decalIssue)
   if (job.kind === 'bambu') return {bambu: await makeBambu(project,result,folder,job.id,job.target!)}
   if (job.kind === 'export') {
     return {download: await output('relief.zip', await recoveryPackage(renderedProject(project), job.revision, result))}

@@ -3,11 +3,11 @@ import { ArrowLeft, ArrowRight, ExternalLink } from 'lucide-react'
 
 const steps = [
   {key:'slice',label:'Slice',alt:'Slice plate in the upper-right toolbar.',
-    text:<>Click <strong>Slice plate</strong> and check the preview for warnings.</>},
+    text:<>Select <strong>Slice plate</strong>. Check for warnings.</>},
   {key:'spools',label:'Match spools',alt:'Print plate in the toolbar and the AMS choices under Filament.',
-    text:<>Click <strong>Print plate</strong>. Match each project color to its loaded AMS spool. Project numbers are not AMS slots.</>},
+    text:<>Select <strong>Print plate</strong>. Match colors to AMS spools, not slot numbers.</>},
   {key:'send',label:'Send',alt:'Send in the lower-right corner of the print dialog.',
-    text:<>Check the printer, plate type, and that the build plate is clear. Click <strong>Send</strong> in Bambu Studio.</>},
+    text:<>Check the printer, plate type, and that the bed is clear. Select <strong>Send</strong>.</>},
 ] as const
 
 export function BambuWalkthrough({remember,onRemember,onCancel,onOpen,canOpen,blocked}: {

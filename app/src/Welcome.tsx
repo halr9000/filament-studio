@@ -10,14 +10,14 @@ export function Welcome({ready,busy,opening,error,onExample,onUpload,onPaste,onC
     <header className="toolbar welcome-toolbar">
       <div className="app-title"><Layers3 size={20} aria-hidden="true"/> Filament Studio</div>
       <button type="button" className="quiet" onClick={onContinue} disabled={!ready || busy}>
-        Continue to editor <ArrowRight size={15} aria-hidden="true"/>
+        Open editor <ArrowRight size={15} aria-hidden="true"/>
       </button>
     </header>
     <main className="welcome">
       <div className="welcome-content">
         <header className="welcome-lead">
           <h1>Turn pictures into 3D-printed art</h1>
-          <p>Start with a favorite photo or illustration. Try different filament colors and framing, and see how they look before you print.</p>
+          <p>Preview your photo in filament before you print.</p>
           <div className="welcome-actions">
             <button type="button" className="button primary" disabled={!ready || busy} onClick={onUpload}>
               <ImagePlus size={17} aria-hidden="true"/> Upload image
@@ -43,7 +43,7 @@ export function Welcome({ready,busy,opening,error,onExample,onUpload,onPaste,onC
             </button>
           })}
         </section>
-        <p className="welcome-compat">Built for Bambu Studio and Bambu Lab printers. For other printers, use the model and color-change guide in a compatible slicer.</p>
+        <p className="welcome-compat">Open in Bambu Studio or export for another slicer.</p>
       </div>
     </main>
   </>

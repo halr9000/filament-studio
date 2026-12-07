@@ -17,7 +17,7 @@ export const projectSchema = z.object({
   title: z.string().min(1).max(96),
   width: z.number().min(20).max(maxDesignMm),
   height: z.number().min(20).max(maxDesignMm),
-  shape: z.enum(['Rectangle', 'Rounded', 'Ellipse', 'Arch']),
+  shape: z.enum(['Rectangle', 'Rounded', 'Ellipse', 'Arch', 'Triangle', 'Diamond', 'Hexagon', 'Octagon']),
   radius: z.number().min(0).max(80),
   mat: z.number().min(0).max(24),
   matColor: color,

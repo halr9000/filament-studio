@@ -15,6 +15,8 @@ import { z } from 'zod'
 import { type DesignDraft, type Job, type Revision } from '../shared/project'
 import { projectSchema, spoolSchema } from '../shared/schema'
 import { bambuStatus, openBambu } from './bambu'
+import { AmsError, createAmsSession } from './bambu-ams'
+import { importBambuPalette, paletteUploadLimit } from './bambu-palette'
 
 const data = resolve(process.env.FILAMENT_STUDIO_DATA_DIR || 'data')
 const assetPath = resolve(data, 'assets')
@@ -185,7 +187,48 @@ api.get('/v1/assets/:id', (req,res) => {
   res.set('Cache-Control','private, max-age=31536000, immutable')
   res.type('png').sendFile(path)
 })
+api.post('/v1/bambu/import-palette', express.raw({type:'application/octet-stream',limit:paletteUploadLimit,inflate:false}), async (req,res) => {
+  if (!Buffer.isBuffer(req.body) || !req.body.length)
+    return res.status(415).json({code:'missing_bambu_project',error:'Choose a Bambu Studio .3mf project file.'})
+  try { res.json(await importBambuPalette(req.body)) }
+  catch (error) { res.status(422).json({code:'invalid_bambu_palette',error:error instanceof Error ? error.message : 'Could not read the project palette.'}) }
+})
 api.use(express.json({limit: '128kb'}))
+const ams = createAmsSession()
+api.use('/v1/bambu/ams', (req,res,next) => {
+  res.set('Cache-Control','no-store')
+  if (!/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/.test(req.get('host') ?? '') ||
+      req.get('sec-fetch-site') === 'cross-site') {
+    return res.status(403).json({code:'ams_local_only',error:'Connect to the AMS from Filament Studio on this computer.'})
+  }
+  next()
+})
+const amsAddress = z.object({ip:z.string().trim().min(7).max(15)}).strict()
+const amsCredentials = amsAddress.extend({
+  serial:z.string().trim().length(15),accessCode:z.string().min(1).max(16)
+}).strict()
+function amsReply(res: express.Response, run: () => unknown) {
+  return Promise.resolve().then(run).then(value => res.json(value), error => {
+    if(error instanceof AmsError) return res.status(error.status).json({code:error.code,error:error.message})
+    // Never include arbitrary network/credential negotiation details in logs or responses.
+    return res.status(503).json({code:'ams_unavailable',error:'Couldn’t read AMS colors. Check the printer connection.'})
+  })
+}
+api.get('/v1/bambu/ams/discover', (_req,res) => amsReply(res,async () => ({printers:await ams.discover()})))
+api.post('/v1/bambu/ams/check', (req,res) => {
+  const input = amsAddress.safeParse(req.body)
+  if(!input.success) return res.status(422).json({code:'invalid_lan_ip',error:'Enter the P1S’s local IPv4 address.'})
+  return amsReply(res,() => ams.check(input.data.ip))
+})
+api.post('/v1/bambu/ams/connect', (req,res) => {
+  const input = amsCredentials.safeParse(req.body)
+  if(!input.success) return res.status(422).json({code:'invalid_ams_credentials',error:'Enter the checked printer’s serial and LAN access code.'})
+  delete req.body.accessCode
+  return amsReply(res,() => ams.connect(input.data.ip,input.data.serial,input.data.accessCode))
+})
+api.get('/v1/bambu/ams', (_req,res) => amsReply(res,() => ams.snapshot()))
+api.post('/v1/bambu/ams/refresh', (_req,res) => amsReply(res,() => ams.refresh()))
+api.delete('/v1/bambu/ams', (_req,res) => {ams.disconnect();res.sendStatus(204)})
 api.get('/v1/spools', (_req, res) => {
   const rows = db.prepare('SELECT payload FROM saved_spool ORDER BY updated DESC LIMIT 100').all() as {payload:string}[]
   res.json(rows.map(row => JSON.parse(row.payload)))
@@ -394,6 +437,10 @@ api.get('/v1/artifacts/:name', (req, res) => {
 api.use('/v1', (_req, res) => res.status(404).json({code: 'not_found', error: 'That studio endpoint does not exist.'}))
 api.use(express.static(studioPath))
 api.use((error: {status?: number; message?: string}, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (error.status === 413 && _req.path === '/v1/bambu/import-palette')
+    return res.status(413).json({code:'palette_file_too_large',error:'The .3mf is over 20 MB. Save a small Bambu project with the desired Project Filaments, then try again.'})
+  if (error.status === 415 && _req.path === '/v1/bambu/import-palette')
+    return res.status(415).json({code:'unsupported_palette_file',error:'Upload a .3mf project directly, without HTTP compression.'})
   if (error.status === 413) return res.status(413).json({code: 'payload_too_large', error: 'The file is too large. Choose a PNG or JPEG under 20 MB.'})
   if (error.status === 400) return res.status(400).json({code: 'invalid_request', error: 'The request could not be read.'})
   console.error(error.message)

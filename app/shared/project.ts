@@ -7,6 +7,7 @@ export type Project = z.infer<typeof import('./schema').projectSchema>
 export type Spool = Project['spools'][number]
 export type Revision = { id: number; parent: number | null; created: string; project: Project; action: string }
 export type Layer = { index: number; slot: number; top: number }
+export type DecalIssue = { kind: 'empty' | 'fragile' | 'separate'; pieces: number; blocked: boolean }
 export type Proof = {
   width: number
   height: number
@@ -18,6 +19,7 @@ export type Proof = {
   length: number[]
   deltaE: number
   warnings: string[]
+  decalIssue?: DecalIssue
   preview: string
   original: string
 }

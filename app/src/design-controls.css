@@ -5,20 +5,17 @@
 .design-controls-group h2 svg, .design-range-label svg { flex: 0 0 auto; color: var(--accent); }
 .design-controls-group p { margin: 0 0 3px; color: var(--muted); }
 .design-preview-options { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 4px; }
-.design-choice { min-height: 52px; min-width: 0; padding: 3px 1px; border: 1px solid transparent; border-radius: 6px; display: grid; justify-items: center; align-content: center; gap: 2px; color: var(--muted); font-size: .62rem; font-weight: 720; white-space: nowrap; }
+.design-choice { min-height: 52px; min-width: 0; padding: 3px 1px; border: 1px solid transparent; border-radius: 6px; display: grid; justify-items: center; align-content: center; gap: 2px; color: var(--muted); font-size: .7rem; font-weight: 720; overflow-wrap: anywhere; }
 .design-choice:hover { border-color: var(--line-strong); color: var(--ink); }
 .design-choice[aria-pressed="true"] { background: var(--active); color: var(--accent); border-color: var(--accent); }
 .design-outline { display: block; width: min(100%,42px); height: 25px; }
 .design-outline svg { width: 100%; height: 100%; stroke: currentColor; stroke-width: 1.5; fill: color-mix(in srgb,currentColor 10%,transparent); }
-.design-size { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:6px; align-items:center; min-width:0; }
 .design-range { display: grid; gap: 0; min-width: 0; }
 .design-range-label { display: flex; min-width: 0; align-items: center; gap: 4px; color: var(--muted); font-size: .74rem; font-weight: 680; }
 .design-range-label > label { display:flex; align-items:center; gap:4px; flex:1 1 auto; min-width:0; white-space:nowrap; }
 .design-measure { flex:none; display:grid; grid-template-columns:5ch auto; align-items:center; gap:3px; font-variant-numeric:tabular-nums; line-height:1.3; }
 .design-measure input { inline-size:100%; min-inline-size:0; box-sizing:border-box; padding:0 2px; border:1px solid transparent; border-radius:3px; background:transparent; color:var(--ink); font:inherit; font-weight:730; text-align:end; font-variant-numeric:inherit; }
 .design-measure input:is(:hover,:focus-visible):enabled { border-color:var(--line-strong); background:var(--white); }
-.design-size .design-range-label > label svg { display:none; }
-@container (min-width:340px) { .design-size .design-range-label > label svg { display:block; } }
 .design-range-label output { font-weight: 730; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .design-range-label small { font-size: .67rem; font-weight: 650; }
 .design-range input[type=range] { appearance: none; background: transparent; width: 100%; min-height: 27px; margin: 0; cursor: ew-resize; }
@@ -54,10 +51,6 @@
 .appearance-group { display:grid; grid-template-columns:1fr 1fr; gap:3px; background:var(--panel); border:1px solid var(--line); padding:3px; border-radius:7px; }
 .appearance-group .button { display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:34px; border-color:transparent; background:transparent; }
 .appearance-group .button[aria-pressed=true] { background:var(--active); color:var(--accent); border-color:var(--line-strong); }
-.design-size-lock { display:grid; place-items:center; inline-size:30px; block-size:34px; border:1px solid var(--line); border-radius:6px; color:var(--muted); }
-.design-size-lock[aria-pressed=true] { background:var(--active); border-color:var(--line-strong); color:var(--accent); }
-.design-size-lock:hover { border-color:var(--accent); color:var(--accent); }
-@media(pointer:coarse) { .design-size-lock { inline-size:44px; block-size:44px; } }
 .appearance-fieldset.decal-panel { padding: 11px 12px 14px; }
 @media(pointer:coarse) { .appearance-group .button { min-height:44px; } }
 
@@ -68,4 +61,27 @@
 .appearance-fieldset:disabled button,.appearance-fieldset:disabled input,.border-color-row[data-inactive=true] button { cursor:default; }
 .appearance-fieldset:disabled button:hover,.border-color-options button:disabled:hover { border-color:transparent; }
 .tool-tabs button:disabled { opacity:.43; }
+
+
+.design-shapes { display:grid; gap:5px; }
+.design-shapes .design-outline { display:grid; place-items:center; }
+.design-shapes .design-outline > .lucide { width:20px; height:20px; fill:none; stroke-width:2; }
+.design-choice[data-selected=true] { background:var(--active); color:var(--accent); border-color:var(--accent); }
+.more-shape-label { display:inline-flex; align-items:center; gap:1px; }
+.design-extra-shapes { grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:1px; padding:3px; border:1px solid var(--line); border-radius:7px; background:var(--panel); }
+.design-extra-shapes[hidden] { display:none; }
+.design-size { display:grid; grid-template-columns:minmax(0,1fr); align-items:stretch; gap:6px; }
+.design-size .design-range-label > label svg { display:block; }
+.design-ratio,.design-dimensions { display:grid; gap:6px; align-items:center; min-width:0; }
+.design-ratio { grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); color:var(--muted); font-size:.75rem; font-weight:680; }
+.design-ratio select { width:100%; border:1px solid var(--line-strong); border-radius:5px; min-height:31px; padding:3px 5px; background:var(--white); color:var(--ink); }
+.design-dimensions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.design-dimension { display:grid; gap:2px; min-width:0; color:var(--muted); font-size:.72rem; font-weight:680; }
+.design-dimension > div { display:flex; gap:3px; align-items:center; padding:3px 6px; min-height:31px; border:1px solid var(--line-strong); border-radius:5px; background:var(--white); }
+.design-dimension input { inline-size:100%; min-inline-size:0; padding:0; border:0; background:transparent; color:var(--ink); font-variant-numeric:tabular-nums; }
+.design-dimension > div > span { flex:none; }
+.design-tone-tools { display:flex; align-items:center; justify-content:flex-end; }
+.design-dimension:has(input:disabled) { opacity:.5; }
+.design-tone-reset { margin-left:auto; }
+@media(pointer:coarse) { .design-ratio select,.design-dimension > div { min-height:44px; } }
 

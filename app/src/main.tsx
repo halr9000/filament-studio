@@ -5,14 +5,18 @@ import '@fontsource-variable/dm-sans'
 import './studio.css'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowDownToLine, ArrowLeftRight, ChevronDown, ClipboardPaste, ImagePlus, Layers3, Printer,
-  Scissors, SlidersHorizontal, Sparkles, SquareDashed, Undo2, X } from 'lucide-react'
-import { modes, type DesignDraft, type Job, type Project, type Proof, type Revision, type Spool } from '../shared/project'
+import { ArrowDownToLine, ArrowLeftRight, Check, ChevronDown, ClipboardPaste, Crop, ImagePlus, Layers3, Palette, Power, Printer,
+  Scissors, SlidersHorizontal, Sparkles, SquareDashed, TriangleAlert, Undo2, X } from 'lucide-react'
+import type { DesignDraft, Job, Project, Proof, Revision, Spool } from '../shared/project'
+import { checkCropCoverage, type CropEdge } from '../shared/crop-coverage'
+import { PrintChoices } from './PrintChoices'
 import { SpoolPicker } from './SpoolPicker'
+import { PaletteOptions, samePalette } from './PaletteOptions'
+import { PaletteGuide } from './PaletteGuide'
 import { DesignOptions } from './DesignReview'
 import { SourceCrop } from './SourceCrop'
 import { renderedProject } from '../shared/appearance'
-import { fitPrintSize, resizeDecoration, roundMm } from '../shared/print-size'
+import { fitPrintSize, matchPhotoSize, resizeDecoration, roundMm } from '../shared/print-size'
 import { findPlateLayout, plateSize, type PlateGeometry } from '../shared/plate'
 import { BambuWalkthrough } from './BambuWalkthrough'
 import { DesignControls } from './DesignControls'
@@ -36,13 +40,9 @@ const json = (method: string, body: unknown) => ({
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const total = (values: number[]) => values.reduce((sum, value) => sum + value, 0)
 
-function SelectField<T extends string>({ label, value, values, onEdit }: {
-  label: string; value: T; values: readonly T[]; onEdit: (value: T) => void
-}) {
-  return <label className="field">{label}<select value={value} onChange={e => onEdit(e.target.value as T)}>
-    {values.map(option => <option key={option}>{option}</option>)}
-  </select></label>
-}
+type CropEdit = Pick<Project,'fit'|'zoom'|'offsetX'|'offsetY'>
+type CropRepair = { revision:number; before:CropEdit; edges:CropEdge[] }
+const edgeList = new Intl.ListFormat('en',{style:'short',type:'conjunction'})
 
 function Slider({label,value,min,max,onEdit}: {label:string;value:number;min:number;max:number;onEdit:(value:number)=>void}) {
   const [draft, setDraft] = useState(value)
@@ -52,16 +52,16 @@ function Slider({label,value,min,max,onEdit}: {label:string;value:number;min:num
     if (next !== submitted.current) { submitted.current = next; onEdit(next) }
   }
   return <label className="slider">
-    <span>{label}<output>{draft}</output></span>
-    <input type="range" min={min} max={max} value={draft} onChange={e => setDraft(e.target.valueAsNumber)}
+    <span>{label}<output>{draft}%</output></span>
+    <input type="range" aria-valuetext={draft+'%'} min={min} max={max} value={draft} onChange={e => setDraft(e.target.valueAsNumber)}
       onPointerUp={e => commit(e.currentTarget.valueAsNumber)} onKeyUp={e => commit(e.currentTarget.valueAsNumber)}
       onBlur={e => commit(e.currentTarget.valueAsNumber)} />
   </label>
 }
 
-function Board({label,proof,pending}: {label:string; proof?:Proof; pending?:boolean}) {
+function Board({label,proof}: {label:string; proof?:Proof}) {
   return <figure className="board proof-board" style={{'--art-ratio': proof ? proof.width/proof.height : 1} as CSSProperties}>
-    <figcaption><span><Printer size={16} aria-hidden="true"/> {label}</span><small>{pending ? 'Updating' : 'Printed colors'}</small></figcaption>
+    <figcaption title="Colors are estimated. Actual colors depend on the filament and lighting."><span><Printer size={16} aria-hidden="true"/> {label}</span></figcaption>
     <div className="art-sleeve">
       {proof ? <img src={proof.preview} draggable={false} alt="Predicted filament colors and relief with print settings" width={Math.round(proof.width*10)} height={Math.round(proof.height*10)} style={{aspectRatio:proof.width+' / '+proof.height}}/> :
         <div className="art-placeholder"><ImagePlus size={28} aria-hidden="true"/></div>}
@@ -102,13 +102,21 @@ function Studio() {
   const initialOptionLink=useRef(new URLSearchParams(location.search).has('options') || new URLSearchParams(location.search).has('review'))
   const [remoteVersion, setRemoteVersion] = useState<Current>()
   const [panel, setPanel] = useState<Panel>('Canvas')
-  const [sizeLocked, setSizeLocked] = useState(() => localStorage.getItem('filament-studio:lock-ratio') !== 'false')
-  function lockSize(enabled:boolean) {
-    setSizeLocked(enabled)
-    localStorage.setItem('filament-studio:lock-ratio',String(enabled))
-  }
   const [dockOpen, setDockOpen] = useState(false)
   const [slotOpen, setSlotOpen] = useState<number>()
+  const [paletteOpen,setPaletteOpen] = useState(false)
+  const [paletteGuide,setPaletteGuide] = useState<'live'|'file'>()
+  const paletteGuideTrigger=useRef<HTMLElement>(undefined)
+  function showPaletteGuide(method:'live'|'file',target:HTMLButtonElement) {
+    paletteGuideTrigger.current=target
+    setPaletteGuide(method)
+  }
+  function closePaletteGuide() {
+    setPaletteGuide(undefined)
+    requestAnimationFrame(()=>paletteGuideTrigger.current?.focus())
+  }
+  const [previousPalette,setPreviousPalette] = useState<{asset:string;spools:Spool[]}>()
+  const paletteButton = useRef<HTMLButtonElement>(null)
   const [optimisticSpool, setOptimisticSpool] = useState<{ index: number; spool: Spool }>()
   const [bambu,setBambu] = useState<BambuStatus>()
   const [target,setTarget] = useState('')
@@ -122,6 +130,14 @@ function Studio() {
   const [bambuGuide,setBambuGuide] = useState(false)
   const guideRef = useRef<HTMLDialogElement>(null)
   const [cropBusy,setCropBusy] = useState(false)
+  const [saving,setSaving] = useState(0)
+  const [checksOpen,setChecksOpen] = useState(false)
+  const [repair,setRepair] = useState<CropRepair>()
+  const [decalRepairRevision,setDecalRepairRevision] = useState<number>()
+  const [cropImage,setCropImage] = useState<{asset:string;width:number;height:number}>()
+  const checksButton=useRef<HTMLButtonElement>(null)
+  const checksHeading=useRef<HTMLHeadingElement>(null)
+  const openBambuButton=useRef<HTMLButtonElement>(null)
   const [dragging, setDragging] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   const spoolButtons = useRef<(HTMLButtonElement | null)[]>([])
@@ -138,7 +154,40 @@ function Studio() {
   const needsFit=Boolean(project && selectedPlate && !findPlateLayout(selectedPlate,project.width,project.height,reserveTower))
   const fittedSize=needsFit && project && selectedPlate ? fitPrintSize(project,selectedPlate,reserveTower) : undefined
   const fitMessage=reserveTower?'Leave room for the prime tower.':'This design is larger than the usable plate.'
-  const isFresh = revision !== undefined && revision === proof?.revision && !optimisticSpool && !cropBusy
+  const isFresh = revision !== undefined && revision === proof?.revision && !optimisticSpool && !cropBusy && !saving
+  const asset=project?.asset
+  const cropGap=project && cropImage?.asset===asset ? checkCropCoverage(project,cropImage) : null
+  const activeRepair=repair?.revision===revision ? repair : undefined
+  const decalIssue=proof?.revision===revision ? proof?.data.decalIssue : undefined
+  const decalRepaired=decalRepairRevision!==undefined && decalRepairRevision===revision
+  const decalLabel=decalIssue?.kind==='empty' ? 'Empty cutout' : decalIssue?.kind==='fragile' ? 'Cutout pieces too small' :
+    decalIssue?.kind==='separate' ? decalIssue.pieces+' separate pieces' : ''
+  const checkBusy=busy || restoring || actionPending || cropBusy || !!saving
+  useEffect(()=>{
+    if(!asset)return
+    let live=true
+    const image=new Image()
+    image.onload=()=>{if(live)setCropImage({asset,width:image.naturalWidth,height:image.naturalHeight})}
+    image.src='/v1/assets/'+asset
+    return ()=>{live=false}
+  },[asset])
+  useEffect(()=>{
+    if(checksOpen)checksHeading.current?.focus()
+  },[checksOpen])
+  function openChecks(){
+    setOptionsOpen(false)
+    if(view==='Original')setView('Compare')
+    setChecksOpen(true)
+  }
+  function closeChecks(restoreFocus=true){
+    setChecksOpen(false)
+    setRepair(undefined)
+    setDecalRepairRevision(undefined)
+    if(restoreFocus)requestAnimationFrame(()=>{
+      if(checksButton.current)checksButton.current.focus()
+      else openBambuButton.current?.focus()
+    })
+  }
   const updateCurrent = (next: Current) => {
     if ((currentRef.current?.id ?? 0) > next.id) return
     currentRef.current = next
@@ -213,7 +262,7 @@ function Studio() {
       }
     }
   }, [revision])
-  useEffect(() => { toolBody.current?.scrollTo(0, 0) }, [slotOpen, panel])
+  useEffect(() => { toolBody.current?.scrollTo(0, 0) }, [slotOpen, panel, paletteOpen])
 
   async function save(edits: Partial<Project>, action: Action) {
     const base = currentRef.current
@@ -229,16 +278,62 @@ function Studio() {
     updateCurrent(next)
     setError('')
     setNotice('')
+    return next
   }
   const changes = useRef(Promise.resolve())
+  function queueEdit(run:()=>Promise<unknown>){
+    setSaving(count=>count+1)
+    changes.current=changes.current.then(run).then(()=>{},explain).finally(()=>setSaving(count=>count-1))
+  }
   const edit = (changeset: Partial<Project>, action: Action = 'Edited canvas') => {
-    changes.current = changes.current.then(() => save(changeset, action)).catch(explain)
+    queueEdit(()=>save(changeset,action))
   }
   function changeSlot(index: number, fields: Partial<Project['spools'][number]>) {
-    changes.current = changes.current.then(async () => {
+    queueEdit(async ()=>{
       const spools = currentRef.current?.project.spools
       if (spools) await save({spools: spools.map((spool, i) => i === index ? {...spool, ...fields} : spool)}, 'Edited AMS slots')
-    }).catch(explain)
+    })
+  }
+  async function savePalette(spools:Spool[], expectedAsset:string,restore=false) {
+    const base=currentRef.current?.project
+    if (!base || base.asset!==expectedAsset || samePalette(base.spools,spools)) return
+    const next=await save({spools},'Edited AMS slots')
+    if(next)setPreviousPalette(restore?undefined:{asset:expectedAsset,spools:base.spools})
+  }
+  function applyPalette(spools:Spool[],restore=false) {
+    const expectedAsset=currentRef.current?.project.asset
+    if(expectedAsset)queueEdit(()=>savePalette(spools,expectedAsset,restore))
+  }
+  async function useImportedPalette(imported:(Spool|undefined)[]) {
+    const asset=currentRef.current?.project.asset
+    await changes.current
+    const base=currentRef.current?.project
+    if(!base || !asset || base.asset!==asset)throw new Error('Image changed. Read the colors again.')
+    const slots=Array.from({length:4},(_,i)=>imported[i] ?? {...base.spools[i],enabled:false})
+    await savePalette(slots,asset)
+    closePaletteGuide()
+  }
+  function repairCrop(){
+    queueEdit(async ()=>{
+      const base=currentRef.current
+      if(!base || base.id!==revision)return
+      if(activeRepair){
+        const next=await save(activeRepair.before,'Edited artwork')
+        if(next)setRepair(undefined)
+      } else if(cropGap){
+        const {fit,zoom,offsetX,offsetY}=base.project
+        const next=await save(cropGap.fix,'Edited artwork')
+        if(next)setRepair({revision:next.id,before:{fit,zoom,offsetX,offsetY},edges:cropGap.edges})
+      }
+    })
+  }
+  function repairDecal(){
+    queueEdit(async ()=>{
+      const base=currentRef.current
+      if(!base || base.id!==revision || (!decalRepaired && !decalIssue))return
+      const next=await save({decal:decalRepaired},'Edited decal')
+      if(next)setDecalRepairRevision(decalRepaired?undefined:next.id)
+    })
   }
   function closeSpool(index: number) {
     setSlotOpen(undefined)
@@ -249,14 +344,13 @@ function Studio() {
     const optimistic = { index, spool }
     setOptimisticSpool(optimistic)
     closeSpool(index)
-    changes.current = changes.current.then(async () => {
-      const spools = currentRef.current?.project.spools
-      if (!spools) return
-      if (spools[index].enabled===false || JSON.stringify(spoolProfile(spools[index])) !== JSON.stringify(spoolProfile(spool))) {
-        await save({spools: spools.map((entry, i) => i === index ? spool : entry)}, 'Edited AMS slots')
-      }
-    }).catch(explain).finally(() => {
-      setOptimisticSpool(value => value === optimistic ? undefined : value)
+    queueEdit(async ()=>{
+      try{
+        const spools=currentRef.current?.project.spools
+        if (spools && (spools[index].enabled===false || JSON.stringify(spoolProfile(spools[index])) !== JSON.stringify(spoolProfile(spool)))) {
+          await save({spools:spools.map((entry,i)=>i===index?spool:entry)},'Edited AMS slots')
+        }
+      } finally {setOptimisticSpool(value=>value===optimistic?undefined:value)}
     })
   }
   async function importImage(image?: File) {
@@ -272,12 +366,13 @@ function Studio() {
       await changes.current
       if (imported.id === currentRef.current?.project.asset) {
         enterEditor()
-        setNotice('This photo is already open. Your crop was kept.')
+        setNotice('Image already open.')
         return
       }
-      const scale=100/Math.max(imported.width,imported.height)
-      const size=welcome?{width:Math.max(20,roundMm(imported.width*scale)),height:Math.max(20,roundMm(imported.height*scale)),fit:'Fit' as const}:{}
-      await save({...size, asset: imported.id, title, exposure: 0, contrast: 0, saturation: 0, offsetX: 0, offsetY: 0, rotation: 0, zoom:1}, 'Imported artwork')
+      const before=currentRef.current?.project
+      if(!before)return
+      const size=matchPhotoSize(imported,welcome?{width:100,height:100}:before,selectedPlate,before.spools.filter(s=>s.enabled!==false).length>1)
+      await save({...size, asset: imported.id, title, fit:'Fill', exposure: 0, contrast: 0, saturation: 0, offsetX: 0, offsetY: 0, rotation: 0, zoom:1}, 'Imported artwork')
       enterEditor()
     } catch (e) { explain(e) } finally { setBusy(false) }
   }
@@ -287,14 +382,14 @@ function Studio() {
       if (!navigator.clipboard?.read) throw new Error('Clipboard access is unavailable.')
       const image=await readClipboardImage(await navigator.clipboard.read())
       if(image){await importImage(image);return}
-      setError('No PNG or JPEG image on the clipboard. Copy an image and try again.')
+      setError('Copy a PNG or JPEG first.')
     } catch {
       setError('Clipboard access was blocked. Copy an image, then press Ctrl+V or ⌘V here.')
     }
   }
   useEffect(()=>{
     function onPaste(event:ClipboardEvent) {
-      if(event.defaultPrevented || !currentRef.current || busy || restoring || actionPending || bambuGuide) return
+      if(event.defaultPrevented || !currentRef.current || busy || restoring || actionPending || bambuGuide || paletteGuide) return
       if(event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input,textarea,select,[role=textbox]'))) return
       const image=pastedImage(event.clipboardData)
       if(!image)return
@@ -320,6 +415,7 @@ function Studio() {
         setPanel('Canvas')
         setDockOpen(false)
         setSlotOpen(undefined)
+        setPaletteOpen(false)
         setActionJob(undefined)
         enterEditor()
         setNotice('')
@@ -335,7 +431,7 @@ function Studio() {
   },[bambuGuide])
 
   async function handoff(selected:string, remember:boolean) {
-    if (actionPending || restoring || busy || !selected || needsFit || !isFresh) return
+    if (actionPending || restoring || busy || !selected || needsFit || !isFresh || decalIssue?.blocked) return
     setBambuGuide(false)
     setActionPending(true)
     setError('')
@@ -343,7 +439,7 @@ function Studio() {
     try {
       await changes.current
       const base=currentRef.current?.id
-      if (!base) return
+      if (!base || base!==proof?.revision) {setNotice('');return}
       await request('/v1/bambu/preferences',json('PUT',{target:selected,skipGuide:remember}))
       setBambu(s => s && {...s,preferred:selected,skipGuide:remember})
       let job=actionJob
@@ -363,19 +459,25 @@ function Studio() {
       setNotice('Opened in Bambu Studio.')
     } catch(e) { setNotice('');explain(e) } finally {setActionPending(false)}
   }
-  function startHandoff() {
-    if (!bambu?.available || !target) {setBambuGuide(true);return}
-    if(needsFit){setPanel('Canvas');setDockOpen(true);return}
-    if (!bambu.skipGuide || !bambu.preferred) {setBambuGuide(true);return}
+  const canStartCheck=!!project && !!bambu && isFresh && !checkBusy
+  const canHandoff=canStartCheck && !needsFit && !decalIssue?.blocked
+  function startHandoff(reviewed=false) {
+    if(!canStartCheck || !bambu)return
+    if(!reviewed && (cropGap || decalIssue)){openChecks();return}
+    if(!canHandoff)return
+    if(checksOpen)closeChecks(false)
+    if (!bambu.available || !target || !bambu.skipGuide || !bambu.preferred) {setBambuGuide(true);return}
     void handoff(target,true)
   }
 
   async function downloadRecovery() {
-    if (!revision || actionPending || restoring) return
+    if (!revision || !isFresh || checkBusy || decalIssue?.blocked) return
     setActionPending(true)
     setError('')
     setNotice('')
     try {
+      await changes.current
+      if(revision!==currentRef.current?.id)return
       let job = await request<Job>('/v1/jobs', json('POST', { revision, kind:'export' }))
       setActionJob(job)
       while (job.state === 'queued' || job.state === 'running') {
@@ -403,7 +505,7 @@ function Studio() {
   const estimate = proof?.data
   const enabledSpools=project?.spools.filter(s=>s.enabled!==false) ?? []
   const usedSlots=new Set(estimate?.layers.map(l=>l.slot) ?? [])
-  const omittedSpools=(project?.spools ?? []).filter((s,i)=>s.enabled!==false && !usedSlots.has(i+1))
+
   const chooseAll=(allColors:boolean)=>edit({allColors},'Changed print mode')
   const active = actionPending && actionJob ? actionJob : previewJob
   const running = active?.state === 'queued' || active?.state === 'running'
@@ -412,10 +514,16 @@ function Studio() {
   const bambuProject = actionJob?.kind==='bambu' && actionJob.revision===revision ? actionJob.result?.bambu : undefined
   const activeSpool = slotOpen === undefined ? undefined :
     optimisticSpool?.index === slotOpen ? optimisticSpool?.spool : project?.spools[slotOpen]
-  const showTools = dockOpen || slotOpen !== undefined
+  const showTools = dockOpen || slotOpen !== undefined || paletteOpen
+  const previousSpools=previousPalette?.asset===asset ? previousPalette?.spools : undefined
+  function closePalette(){
+    setPaletteOpen(false)
+    requestAnimationFrame(()=>paletteButton.current?.focus())
+  }
 
   function selectPanel(next: Panel) {
-    setDockOpen(panel !== next || !dockOpen || slotOpen !== undefined)
+    setDockOpen(panel !== next || !dockOpen || slotOpen !== undefined || paletteOpen)
+    setPaletteOpen(false)
     setSlotOpen(undefined)
     setPanel(next)
   }
@@ -435,13 +543,17 @@ function Studio() {
         <button className="button ghost" onClick={() => file.current?.click()} disabled={busy || restoring || !project}><ImagePlus size={17} aria-hidden="true" />{busy ? 'Opening…' : 'Open image'}</button>
         <button type="button" className="button ghost" onClick={()=>void pasteImage()}
           disabled={!project || busy || restoring || actionPending}><ClipboardPaste size={16} aria-hidden="true"/> Paste image</button>
-        <button type="button" className="button ghost" onClick={() => {setError('');setWelcome(true)}} disabled={!project || busy || restoring || actionPending}>Examples</button>
-        <button className="button primary" onClick={startHandoff} disabled={!project || !bambu || busy || actionPending || restoring || (bambu.available && (!isFresh || needsFit))}><Printer size={17} aria-hidden="true" /> Open in Bambu Studio</button>
+        <button type="button" className="button ghost" onClick={() => {closeChecks(false);setError('');setWelcome(true)}} disabled={!project || busy || restoring || actionPending}>Examples</button>
+        <button ref={openBambuButton} className="button primary" onClick={()=>startHandoff()} disabled={(!canHandoff && !(canStartCheck && decalIssue)) || checksOpen}><Printer size={17} aria-hidden="true" /> Open in Bambu Studio</button>
       </div>
     </header>
 
     <dialog ref={guideRef} className="bambu-guide" aria-labelledby="bambu-guide-title" onCancel={() => setBambuGuide(false)} onClose={() => setBambuGuide(false)}>
-      <h2 id="bambu-guide-title">Open in Bambu Studio</h2>
+      <header className="panel-heading">
+        <Printer size={18} aria-hidden="true"/>
+        <h2 id="bambu-guide-title">{bambu?.available?'Bambu Studio':'Export for a slicer'}</h2>
+        <button type="button" className="icon-button" aria-label="Close guide" title="Close" onClick={()=>setBambuGuide(false)}><X size={17} aria-hidden="true"/></button>
+      </header>
       {bambu?.available ? <>
         <label className="field">Printer preset<select value={target} onChange={e=>setTarget(e.target.value)}>
           {bambu.targets.map(t=><option key={t}>{t}</option>)}
@@ -450,11 +562,12 @@ function Studio() {
         {bambuGuide && <BambuWalkthrough remember={skipGuide} onRemember={setSkipGuide}
           onCancel={()=>setBambuGuide(false)} onOpen={()=>void handoff(target,skipGuide)} canOpen={!!target && isFresh && !needsFit} blocked={needsFit?fitMessage+' Resize in Canvas before opening.':undefined} />}
       </> : <>
-        <p>No compatible local Bambu Studio installation was detected. You can download the relief and swap plan to open in Studio manually.</p>
-        <div className="bambu-actions"><button className="button ghost" onClick={()=>setBambuGuide(false)}>Close</button>
-          <button className="button primary" onClick={()=>{setBambuGuide(false);void downloadRecovery()}}><ArrowDownToLine size={16}/> Download recovery ZIP</button></div>
+        <p className="muted">Bambu Studio not found. ZIP includes the model and swap plan.</p>
+        <div className="bambu-actions">
+          <button className="button primary" onClick={()=>{setBambuGuide(false);void downloadRecovery()}}><ArrowDownToLine size={16} aria-hidden="true"/> Download ZIP</button></div>
       </>}
     </dialog>
+    {paletteGuide && <PaletteGuide key={paletteGuide} method={paletteGuide} onClose={closePaletteGuide} onApply={useImportedPalette}/>}
     <main className={'workbench'+(showingOptions?' comparing-options':'')}>
       <section className={`stage${dragging ? ' dropping' : ''}`} aria-label="Artwork"
         onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }}
@@ -469,7 +582,7 @@ function Studio() {
             {(['Compare', 'Original', 'Print proof'] as const).map(option => <button key={option} type="button" aria-pressed={!showingOptions && view === option} onClick={() => {setOptionsOpen(false);setView(option)}}>
               {option === 'Compare' && <ArrowLeftRight size={15} aria-hidden="true" />}{option === 'Print proof' ? 'Proof' : option === 'Original' ? 'Crop' : option}</button>)}
           </div>
-          {!!options.length && <button type="button" ref={optionsEntry} className="button ghost options-entry"
+          {!!options.length && !checksOpen && <button type="button" ref={optionsEntry} className="button ghost options-entry"
             aria-expanded={showingOptions} onClick={()=>setOptionsOpen(open=>!open)}><Sparkles size={15} aria-hidden="true"/>
             Compare options <span className="options-count">{options.length}</span>
           </button>}
@@ -478,6 +591,10 @@ function Studio() {
             {fittedSize && <button type="button" className="quiet" disabled={busy || restoring || actionPending}
               onClick={()=>edit(fittedSize)}>Fit to {fittedSize.width} × {fittedSize.height} mm</button>}
           </div>}
+          {!showingOptions && (!!cropGap || !!decalIssue || checksOpen) && <button type="button" ref={checksButton} className="button ghost check-entry"
+            aria-expanded={checksOpen} aria-controls={checksOpen?'print-checks':undefined} disabled={!checksOpen && checkBusy}
+            onClick={()=>checksOpen?closeChecks():openChecks()}>{cropGap || decalIssue ? <TriangleAlert size={15} aria-hidden="true"/> : <Check size={15} aria-hidden="true"/>}
+            {cropGap ? 'Crop gap' : decalIssue ? 'Check cutout' : 'Print check'}</button>}
           {project && <span className="dimensions"><span>{roundMm(project.width)}</span> × <span>{roundMm(project.height)}</span> mm</span>}
         </div>
 
@@ -487,13 +604,39 @@ function Studio() {
               await changes.current
               const next=await request<Current>('/v1/design-drafts/'+id+'/apply',json('POST',{base:current.id}))
               updateCurrent(next);setOptionsOpen(false);setView('Compare')
-              setNotice('Print option applied. Undo is available.')
+              setNotice('Option applied.')
             }} /> :
           <div className={`boards ${view === 'Compare' ? 'paired' : 'focused'}`}>
             {view !== 'Print proof' && project && <SourceCrop key={project.asset} project={renderedProject(project)}
               onOpen={()=>file.current?.click()} onBusy={setCropBusy} onCommit={crop=>{edit(crop,'Edited artwork')}} />}
-            {view !== 'Original' && <Board label="Print proof" proof={estimate} pending={!isFresh && !!project} />}
+            {view !== 'Original' && <Board label="Print proof" proof={estimate} />}
           </div>}
+
+        {checksOpen && !showingOptions && <section id="print-checks" className="print-checks" aria-labelledby="print-checks-heading"
+          onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();closeChecks()}}}>
+          <h2 id="print-checks-heading" ref={checksHeading} tabIndex={-1}>Print check</h2>
+          {(cropGap || activeRepair || decalIssue || decalRepaired) && <ul className="check-list">
+          {(cropGap || activeRepair) && <li>
+            {activeRepair ? <Check size={17} aria-hidden="true"/> : <Crop size={17} aria-hidden="true"/>}
+            <span role="status">{activeRepair ? 'Crop filled' : 'Gap at '+edgeList.format(cropGap!.edges)}</span>
+            <button type="button" className="button ghost" disabled={checkBusy || !isFresh} onClick={repairCrop}>
+              {activeRepair ? <Undo2 size={15} aria-hidden="true"/> : <Crop size={15} aria-hidden="true"/>}
+              {activeRepair?'Undo':'Fill gap'}</button>
+          </li>}
+          {(decalIssue || decalRepaired) && <li>
+            {decalRepaired ? <Check size={17} aria-hidden="true"/> : <Scissors size={17} aria-hidden="true"/>}
+            <span role="status">{decalRepaired ? 'Background restored' : decalLabel}</span>
+            <button type="button" className="button ghost" disabled={checkBusy || !isFresh} onClick={repairDecal}>
+              {decalRepaired ? <Undo2 size={15} aria-hidden="true"/> : <SquareDashed size={15} aria-hidden="true"/>}
+              {decalRepaired?'Undo':'Keep background'}</button>
+          </li>}
+          </ul>}
+          <div className="check-actions">
+            <button type="button" className="button ghost" onClick={()=>closeChecks()}>Continue editing</button>
+            <button type="button" className="button primary" disabled={!canHandoff} onClick={()=>startHandoff(true)}><Printer size={15} aria-hidden="true"/>
+              {bambu?.available?'Open in Bambu Studio':'Export options'}</button>
+          </div>
+        </section>}
 
         {error && <div className="notice error" role="alert">
           <span>{error}</span><button className="icon-button" aria-label="Dismiss error" onClick={() => setError('')}><X size={16} /></button>
@@ -514,29 +657,30 @@ function Studio() {
             <span>{estimate.minutes[0]}–{estimate.minutes[1]} min</span>
             <span>{total(estimate.grams).toFixed(1)} g</span>
             <span>{estimate.swaps} swaps</span>
-            <span title={omittedSpools.length?'Not used: '+omittedSpools.map(s=>s.name).join(', '):'All enabled colors are used'}>
-              {usedSlots.size} of {enabledSpools.length} colors
-            </span>
-            {!project?.allColors && omittedSpools.length>0 &&
-              <button type="button" className="quiet use-all-colors" onClick={()=>chooseAll(true)} aria-label="Use all palette colors">Use all {enabledSpools.length}</button>}
+
           </div>}
         </div>
       </section>
 
       <aside className="inspector" aria-label="Editing tools" data-expanded={showTools} hidden={showingOptions}>
         <div className="palette-strip" aria-label="Print palette">
-          <h2>Palette</h2>
+          <button type="button" className="quiet palette-trigger" ref={paletteButton}
+            aria-expanded={paletteOpen} aria-controls={paletteOpen?'palette-options':undefined} disabled={!project}
+            onClick={()=>{if(paletteOpen)closePalette();else{setSlotOpen(undefined);setPaletteOpen(true)}}}>
+            <Palette size={16} aria-hidden="true"/> Palette <ChevronDown size={12} aria-hidden="true"/>
+          </button>
           <div className="palette-slots">
             {project?.spools.map((entry, i) => {
               const spool = optimisticSpool?.index === i ? optimisticSpool.spool : entry
               return <button key={i} ref={button => { spoolButtons.current[i] = button }}
                 className="palette-slot" data-disabled={spool.enabled===false} aria-expanded={slotOpen === i} title={spool.name}
+                disabled={!!saving}
                 aria-label={`Palette color ${i + 1}, ${spool.enabled===false?'not used':spool.name}. Choose color`} onClick={() => {
-                            if (slotOpen === i) closeSpool(i)
-                  else { setSlotOpen(i); setDockOpen(true) }
+                  if (slotOpen === i) closeSpool(i)
+                  else { setPaletteOpen(false);setSlotOpen(i);setDockOpen(true) }
                 }}>
                 <span className="palette-chip" style={{backgroundColor: spool.color}} aria-hidden="true" />
-                <span className="palette-index">{spool.enabled===false ? 'Off' : i+1}</span>
+                <span className="palette-index">{spool.enabled===false ? <Power size={11} aria-hidden="true"/> : i+1}</span>
               </button>
             })}
           </div>
@@ -544,30 +688,33 @@ function Studio() {
 
         <div className="tool-tabs" role="group" aria-label="Properties">
           {([['Canvas', SquareDashed], ['Artwork', SlidersHorizontal], ['Decal', Scissors], ['Print', Printer]] as const).map(([name, Icon]) =>
-            <button type="button" key={name} title={name==='Artwork'?'Print tone':name} aria-label={name==='Artwork'?'Print tone':name} aria-pressed={slotOpen === undefined && panel === name}
+            <button type="button" key={name} title={name==='Artwork'?'Tone':name} aria-label={name==='Artwork'?'Tone':name} aria-pressed={!paletteOpen && slotOpen === undefined && panel === name}
               disabled={project?.appearance==='Photo only' && (name==='Artwork'||name==='Decal')}
               onClick={() => selectPanel(name)}><Icon size={16} aria-hidden="true" /><span>{name==='Artwork'?'Tone':name}</span></button>)}
         </div>
 
         <div className="tool-body" ref={toolBody}>
-          {activeSpool && slotOpen !== undefined ? <SpoolPicker key={slotOpen} slot={slotOpen} current={activeSpool}
-            canRemove={enabledSpools.length>1 && activeSpool.enabled!==false}
-            onRemove={()=>{changeSlot(slotOpen,{enabled:false});closeSpool(slotOpen)}}
+          {paletteOpen && project ? <PaletteOptions key={project.asset} spools={project.spools} previous={previousSpools}
+            busy={checkBusy} onApply={applyPalette} onRestore={()=>{if(previousSpools)applyPalette(previousSpools,true)}}
+            onRead={target=>showPaletteGuide('live',target)} onFile={target=>showPaletteGuide('file',target)} onClose={closePalette}/> :
+          activeSpool && slotOpen !== undefined ? <SpoolPicker key={slotOpen} slot={slotOpen} current={activeSpool}
+            canToggle={!saving && (activeSpool.enabled===false || enabledSpools.length>1)}
+            onToggle={()=>changeSlot(slotOpen,{enabled:activeSpool.enabled===false})}
             onChoose={spool => chooseSpool(slotOpen,spool)} onClose={() => closeSpool(slotOpen)} /> :
             project && <>
             {(panel === 'Canvas' || panel === 'Artwork') && <DesignControls panel={panel} project={project}
-              plate={selectedPlate} locked={sizeLocked} onLockChange={lockSize} onChange={edits=>edit(edits,panel==='Canvas'?'Edited canvas':'Edited artwork')}/>}
+              plate={selectedPlate} onChange={edits=>edit(edits,panel==='Canvas'?'Edited canvas':'Edited artwork')}/>}
             {panel === 'Decal' && <fieldset className="property-panel appearance-fieldset decal-panel" aria-label="Decal properties" disabled={project.appearance==='Photo only'}>
-              <label className="checkbox"><input type="checkbox" checked={project.decal} onChange={e => edit({decal: e.target.checked}, 'Edited decal')} /> Cut out transparent pixels</label>
+              <label className="checkbox"><input type="checkbox" checked={project.decal} onChange={e => edit({decal: e.target.checked}, 'Edited decal')} /> Cut out background <Scissors size={15} aria-hidden="true"/></label>
               <fieldset className="appearance-fieldset" disabled={!project.decal}>
-                <Slider label="Alpha threshold" min={1} max={254} value={project.alpha} onEdit={alpha => edit({alpha}, 'Edited decal')} />
+                <Slider label="Opacity cutoff" min={1} max={99} value={Math.max(1,Math.min(99,Math.round(project.alpha/2.55)))}
+                  onEdit={percent => edit({alpha:Math.round(percent*2.55)}, 'Edited decal')} />
               </fieldset>
-              <p className="muted">Use a transparent PNG. Detached pieces print separately.</p>
+              <p className="muted">Requires a PNG with transparency.</p>
             </fieldset>}
             {panel === 'Print' && <section className="property-panel" aria-label="Print properties">
-              <SelectField label="Print mode" value={project.mode} values={modes} onEdit={mode => edit({mode}, 'Changed print mode')} />
-              <SelectField label="Colors" value={project.allColors?'Use all palette colors':'Auto'} values={['Auto','Use all palette colors']}
-                onEdit={choice=>chooseAll(choice!=='Auto')}/>
+              <PrintChoices project={project} used={isFresh?usedSlots:undefined} disabled={checkBusy}
+                onMode={mode=>edit({mode},'Changed print mode')} onColors={chooseAll}/>
               {bambu?.available && <div className="bambu-print">
                 <label className="field">Bambu printer preset<select value={target} onChange={e=>void selectPrinter(e.target.value)}>
                   {bambu.targets.map(t=>{
@@ -576,15 +723,13 @@ function Studio() {
                     return <option key={t} value={t}>{t}{bed?' · '+bed.width+' × '+bed.height+' mm':''}</option>
                   })}
                 </select></label>
-                <button type="button" className="quiet" onClick={()=>setBambuGuide(true)}>Handoff guide</button>
+                <button type="button" className="quiet" disabled={checksOpen} onClick={()=>setBambuGuide(true)}>Handoff guide</button>
               </div>}
               {estimate && <Details label="Layer plan" suffix={`${estimate.layers.length} layers`}>
                 <ol className="layer-list">{estimate.layers.filter((layer, i) => !i || layer.slot !== estimate.layers[i-1].slot).map(layer =>
                   <li key={layer.index}><span>Layer {layer.index+1} · {layer.top.toFixed(2)} mm</span><strong>{project.spools[layer.slot-1].name}</strong></li>)}</ol>
                 <p className="muted">{estimate.peak.toFixed(2)} mm relief</p>
               </Details>}
-              {isFresh && estimate?.warnings.filter(w=>w.startsWith('The outline contains') || w.startsWith('Use every enabled color')).map(warning=>
-                <p key={warning} className="muted">{warning}</p>)}
             </section>}
           </>}
         </div>

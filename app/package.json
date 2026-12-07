@@ -16,6 +16,7 @@
     "express": "^5.1.0",
     "jszip": "^3.10.1",
     "lucide-react": "^0.544.0",
+    "mqtt-packet": "9.0.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "sharp": "0.35.6",

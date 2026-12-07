@@ -42,11 +42,12 @@ Clone this repository and use Node.js 22.13 or newer. From `app`, run `npm ci --
 
 ## Make your first print
 
-1. Open Delicate Arch or Mona Lisa, or load a PNG or JPEG. Paste with Ctrl+V or Cmd+V in the editor. Replacing the image keeps your canvas and palette. **Examples** brings back the welcome screen.
+1. Open Delicate Arch or Mona Lisa, or load a PNG or JPEG. Paste with Ctrl+V or Cmd+V in the editor. A new image picks the closest canvas ratio by default. **Custom** lets you set width and height.
 2. Pan and zoom the image on the left to crop it. On the right, use **Canvas** for shape, mat, and frame, **Tone** for exposure and contrast, or **Decal** for a transparent PNG. **Photo only** prints the crop without styling; **Styled** restores it.
-3. Choose your colors under **Palette**. The mat, pattern, and frame use the same palette. The proof shows how many colors it uses; select **Use all** to include every enabled color.
-4. Click **Open in Bambu Studio**. If **Fit to … mm** appears, use it and check the updated proof first. The handoff won’t resize your design.
-5. In Bambu Studio, click **Slice plate**, inspect the slice, then click **Print plate**. Check the printer, plate, nozzle, and AMS mapping before you click **Send**. Filament Studio doesn’t read the AMS or start a print.
+3. Click a swatch to change one color. **Palette → Read AMS** previews the trays on a P1S with one AMS and ignores the external roll. If discovery misses the printer, enter its local IP. **Import 3MF** walks you through syncing and saving a Bambu Studio project, then reads its first four entries. **Restore previous palette** is available once after swapping palettes.
+4. Under **Print**, choose a detail level and let **Auto** pick colors or choose **Use all**. The swatches show which colors the proof uses.
+5. Click **Open in Bambu Studio**. If **Fit to … mm** appears, use it and check the updated proof first. The handoff won’t resize your design. If **Print check** finds a crop gap, select **Fill gap** and review the new proof. **Undo** restores the original crop.
+6. In Bambu Studio, click **Slice plate**, inspect the slice, then click **Print plate**. Check the printer, plate, nozzle, and AMS mapping before you click **Send**.
 
 ![Filament Studio editor showing the original photo, print proof, and Print panel](docs/editor.jpg)
 

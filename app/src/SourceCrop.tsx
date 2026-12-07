@@ -120,7 +120,7 @@ export function SourceCrop({project,onCommit,onBusy,onOpen}:{project:Project;onC
     transform:'translate(-50%, -50%) rotate('+draft.rotation+'deg)'}:undefined
 
   return <figure className="board crop-board" style={{'--crop-ratio':aspect} as CSSProperties} aria-label="Original photo crop">
-    <figcaption><span><Crop size={16} aria-hidden="true"/> Crop photo</span><small>Original</small></figcaption>
+    <figcaption><span><Crop size={16} aria-hidden="true"/> Crop photo</span></figcaption>
     <div className="board-well crop-well">
       <div ref={viewport} className="crop-window" data-grabbing={grabbing} style={{aspectRatio:aspect}}
         aria-label="Photo crop. Drag to pan. Arrow keys pan, plus and minus zoom." aria-describedby={toolsId}
